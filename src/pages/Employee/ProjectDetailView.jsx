@@ -207,7 +207,62 @@ const ProjectDetailView = () => {
   const [savingAll, setSavingAll] = useState(false);
   const [alertOpen, setAlertOpen] = useState(false);
   const [alertMsg, setAlertMsg] = useState("");
-  const token = localStorage.getItem("token");
+  const adminToken = localStorage.getItem("adminToken");
+  const token = localStorage.getItem("token") || adminToken;
+  const isAdminDashboard = !projectId && !!adminToken;
+  const [employees, setEmployees] = useState([]);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
+  const [employeeProjects, setEmployeeProjects] = useState([]);
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+
+  const normalizeProjectTodos = (tasksPayload, todosPayload, currentProjectId) => {
+    return (tasksPayload || []).map((item, index) => {
+      const rawId = item.employeeTasks?._id || item._id;
+      const backendTaskId =
+        typeof rawId === "object" ? rawId.$oid || rawId.toString() : rawId;
+      const staticTodoList =
+        item.employeeTasks?.todolist ||
+        item.employeeTasks?.tasks?.todolist ||
+        item.employeeTasks?.tasks?.subTasks ||
+        [];
+      const currentTaskId = item.employeeTasks?.tasks?.task_id;
+
+      let fetchedTodos = [];
+      let todoMetadata = {};
+      let hasMatchedTodo = false;
+
+      if (Array.isArray(todosPayload)) {
+        const matchedTodoEntry = todosPayload.find(
+          (todo) =>
+            todo.task_id === currentTaskId && todo.project_id === currentProjectId
+        );
+        if (matchedTodoEntry) {
+          hasMatchedTodo = true;
+          todoMetadata = {
+            group_id: matchedTodoEntry._id,
+            user_id: matchedTodoEntry.user_id,
+          };
+          if (Array.isArray(matchedTodoEntry.user_subTaks)) {
+            fetchedTodos = matchedTodoEntry.user_subTaks.map((st) => ({
+              todo_id: st.todo_id,
+              title: st.title,
+              status: st.status || "pending",
+              createdAt: st.createdAt,
+            }));
+          }
+        }
+      }
+
+      const combinedSubTasks = hasMatchedTodo ? fetchedTodos : staticTodoList;
+      return {
+        ...(item.employeeTasks?.tasks || {}),
+        ...todoMetadata,
+        _id: todoMetadata.group_id || backendTaskId || `task-${index}-${Date.now()}`,
+        originalTaskId: currentTaskId,
+        subTasks: combinedSubTasks,
+      };
+    });
+  };
 
   /* ══════════════════════════════════════════════════════════════════
      CORE DATA LOGIC — DO NOT CHANGE
@@ -227,45 +282,11 @@ const ProjectDetailView = () => {
       const projectMetadata = projectsRes.data.find((p) => p._id === projectId);
 
       if (projectMetadata) {
-        const normalizedTasks = tasksRes.data.map((item, index) => {
-          const rawId = item.employeeTasks._id || item._id;
-          const backendTaskId = typeof rawId === "object" ? rawId.$oid || rawId.toString() : rawId;
-          const staticTodoList = item.employeeTasks.todolist
-            || item.employeeTasks.tasks?.todolist
-            || item.employeeTasks.tasks?.subTasks
-            || [];
-          const currentTaskId = item.employeeTasks.tasks?.task_id;
-
-          let fetchedTodos = [];
-          let todoMetadata = {};
-          let hasMatchedTodo = false;
-
-          if (Array.isArray(todosRes.data)) {
-            const matchedTodoEntry = todosRes.data.find(
-              (todo) => todo.task_id === currentTaskId && todo.project_id === projectId
-            );
-            if (matchedTodoEntry) {
-              hasMatchedTodo = true;
-              todoMetadata = { group_id: matchedTodoEntry._id, user_id: matchedTodoEntry.user_id };
-              if (Array.isArray(matchedTodoEntry.user_subTaks)) {
-                fetchedTodos = matchedTodoEntry.user_subTaks.map((st) => ({
-                  todo_id: st.todo_id, title: st.title,
-                  status: st.status || "pending", createdAt: st.createdAt,
-                }));
-              }
-            }
-          }
-
-          const combinedSubTasks = hasMatchedTodo ? fetchedTodos : staticTodoList;
-          return {
-            ...item.employeeTasks.tasks,
-            ...todoMetadata,
-            _id: todoMetadata.group_id || backendTaskId || `task-${index}-${Date.now()}`,
-            originalTaskId: currentTaskId,
-            subTasks: combinedSubTasks,
-          };
-        });
-
+        const normalizedTasks = normalizeProjectTodos(
+          tasksRes.data,
+          todosRes.data,
+          projectId
+        );
         setProject({ ...projectMetadata, todos: normalizedTasks });
       } else {
         setProject(null);
@@ -281,6 +302,100 @@ const ProjectDetailView = () => {
   useEffect(() => {
     if (token && projectId) fetchProjectDetails();
   }, [projectId, token, fetchProjectDetails]);
+
+  useEffect(() => {
+    if (!isAdminDashboard || !token) return;
+    const fetchEmployees = async () => {
+      try {
+        setLoading(true);
+        const res = await axios.get(
+          "https://project-management-sodtware-backend-end.onrender.com/admin/users",
+          { headers: { Authorization: `${token}` } }
+        );
+        const users = Array.isArray(res.data) ? res.data : [];
+        setEmployees(users);
+        if (users.length > 0) {
+          const firstId = users[0]._id;
+          setSelectedEmployeeId(firstId);
+        }
+      } catch (error) {
+        console.error("Failed to fetch employee list", error);
+        setEmployees([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchEmployees();
+  }, [isAdminDashboard, token]);
+
+  useEffect(() => {
+    if (!isAdminDashboard || !selectedEmployeeId || !token) return;
+    const fetchProjects = async () => {
+      try {
+        setLoading(true);
+        const headers = { Authorization: `${token}`, "Content-Type": "application/json" };
+        const projectsRes = await axios.get(
+          "https://project-management-sodtware-backend-end.onrender.com/employee_included_proj",
+          { headers, params: { empId: selectedEmployeeId } }
+        );
+        const projects = Array.isArray(projectsRes.data) ? projectsRes.data : [];
+        setEmployeeProjects(projects);
+        if (projects.length > 0) {
+          setSelectedProjectId((prev) =>
+            prev && projects.some((p) => p._id === prev) ? prev : projects[0]._id
+          );
+        } else {
+          setSelectedProjectId("");
+          setProject(null);
+        }
+      } catch (error) {
+        console.error("Failed to fetch employee projects", error);
+        setEmployeeProjects([]);
+        setSelectedProjectId("");
+        setProject(null);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchProjects();
+  }, [isAdminDashboard, selectedEmployeeId, token]);
+
+  useEffect(() => {
+    if (!isAdminDashboard || !selectedEmployeeId || !selectedProjectId || !token) return;
+    const fetchSelectedProject = async () => {
+      try {
+        setLoading(true);
+        const headers = { Authorization: `${token}`, "Content-Type": "application/json" };
+        const [tasksRes, todosRes] = await Promise.all([
+          axios.get(
+            `https://project-management-sodtware-backend-end.onrender.com/emp_proj-tasks/${selectedProjectId}`,
+            { headers, params: { empId: selectedEmployeeId } }
+          ),
+          axios.get(
+            "https://project-management-sodtware-backend-end.onrender.com/achive_created_todo_list",
+            { headers, params: { empId: selectedEmployeeId } }
+          ),
+        ]);
+        const selectedProject = employeeProjects.find((p) => p._id === selectedProjectId);
+        if (!selectedProject) {
+          setProject(null);
+          return;
+        }
+        const normalizedTasks = normalizeProjectTodos(
+          tasksRes.data,
+          todosRes.data,
+          selectedProjectId
+        );
+        setProject({ ...selectedProject, todos: normalizedTasks });
+      } catch (error) {
+        console.error("Failed to fetch employee project tasks", error);
+        setProject(null);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchSelectedProject();
+  }, [isAdminDashboard, selectedEmployeeId, selectedProjectId, employeeProjects, token]);
 
   /* ══ Interaction handlers (logic preserved exactly) ══════════════ */
   const getDaysRemaining = (deadline) => {
@@ -413,6 +528,130 @@ const ProjectDetailView = () => {
 
   /* ══ Early returns ═══════════════════════════════════════════════ */
   if (loading) return <LoadingSkeleton />;
+
+  if (isAdminDashboard) {
+    const selectedEmployee =
+      employees.find((emp) => emp._id === selectedEmployeeId) || null;
+    const assignedCount = project?.todos?.length || 0;
+    const completedTasks =
+      project?.todos?.filter((todo) => todo.status === "completed").length || 0;
+    const subTaskTotal =
+      project?.todos?.reduce((acc, todo) => acc + (todo.subTasks?.length || 0), 0) || 0;
+    const completedSubTasks =
+      project?.todos?.reduce(
+        (acc, todo) =>
+          acc + (todo.subTasks?.filter((st) => st.status === "completed").length || 0),
+        0
+      ) || 0;
+
+    return (
+      <Box
+        sx={{
+          width: "100%",
+          minHeight: "100vh",
+          bgcolor: "#f8f9fb",
+          p: { xs: 2, sm: 2.5, md: 3 },
+          boxSizing: "border-box",
+        }}
+      >
+        <Stack spacing={2}>
+          <Typography sx={{ fontWeight: 800, color: SLATE, fontSize: { xs: "1.1rem", sm: "1.35rem" } }}>
+            Admin Employee Work Dashboard
+          </Typography>
+
+          <Box sx={{ bgcolor: CARD, border: `1px solid ${BORDER}`, borderRadius: "14px", p: 2 }}>
+            <Typography sx={{ fontWeight: 700, color: SLATE, mb: 1 }}>Employees</Typography>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
+              {employees.map((emp) => (
+                <Chip
+                  key={emp._id}
+                  label={emp.name || emp.email || "Employee"}
+                  onClick={() => setSelectedEmployeeId(emp._id)}
+                  sx={{
+                    bgcolor: selectedEmployeeId === emp._id ? NAVY : "#eef2ff",
+                    color: selectedEmployeeId === emp._id ? "#fff" : SLATE,
+                    fontWeight: 600,
+                  }}
+                />
+              ))}
+            </Stack>
+          </Box>
+
+          <Box sx={{ bgcolor: CARD, border: `1px solid ${BORDER}`, borderRadius: "14px", p: 2 }}>
+            <Typography sx={{ fontWeight: 700, color: SLATE, mb: 0.5 }}>
+              {selectedEmployee ? `${selectedEmployee.name || "Employee"}'s Projects` : "Projects"}
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1, mb: 1.5 }}>
+              {employeeProjects.map((proj) => (
+                <Chip
+                  key={proj._id}
+                  label={proj.title || "Untitled Project"}
+                  onClick={() => setSelectedProjectId(proj._id)}
+                  sx={{
+                    bgcolor: selectedProjectId === proj._id ? NAVY2 : "#f1f5f9",
+                    color: selectedProjectId === proj._id ? "#fff" : SLATE,
+                    fontWeight: 600,
+                  }}
+                />
+              ))}
+            </Stack>
+
+            {project ? (
+              <Stack spacing={1}>
+                <Typography sx={{ color: MUTED, fontWeight: 600 }}>
+                  Assigned Tasks: {assignedCount} | Completed Tasks: {completedTasks}
+                </Typography>
+                <Typography sx={{ color: MUTED, fontWeight: 600 }}>
+                  Completed Subtasks: {completedSubTasks}/{subTaskTotal}
+                </Typography>
+                <Typography sx={{ color: SLATE, fontWeight: 800 }}>
+                  Overall Progress: {calculatedProgress}%
+                </Typography>
+              </Stack>
+            ) : (
+              <Typography sx={{ color: MUTED }}>
+                Select an employee and a project to view assigned work.
+              </Typography>
+            )}
+          </Box>
+
+          {project && (
+            <Stack spacing={1.5}>
+              {project.todos?.map((todo) => {
+                const subProgress =
+                  todo.subTasks?.length > 0
+                    ? Math.round(
+                        (todo.subTasks.filter((s) => s.status === "completed").length /
+                          todo.subTasks.length) *
+                          100
+                      )
+                    : 0;
+                return (
+                  <Box
+                    key={todo._id}
+                    sx={{
+                      bgcolor: CARD,
+                      border: `1px solid ${BORDER}`,
+                      borderRadius: "12px",
+                      p: 1.5,
+                    }}
+                  >
+                    <Typography sx={{ fontWeight: 700, color: SLATE }}>
+                      {todo.title || "Task"}
+                    </Typography>
+                    <Typography sx={{ color: MUTED, fontSize: "0.85rem" }}>
+                      Status: {todo.status || "pending"} | Subtask Progress: {subProgress}%
+                    </Typography>
+                  </Box>
+                );
+              })}
+            </Stack>
+          )}
+        </Stack>
+      </Box>
+    );
+  }
+
   if (!project) return null;
 
   const daysRemaining = getDaysRemaining(project.deadline);

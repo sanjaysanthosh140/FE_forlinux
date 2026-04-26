@@ -15,6 +15,7 @@ import BusinessRoundedIcon from "@mui/icons-material/BusinessRounded";
 import CircleIcon from "@mui/icons-material/Circle";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import MoreVertRoundedIcon from "@mui/icons-material/MoreVertRounded";
+import NotificationsActiveRoundedIcon from "@mui/icons-material/NotificationsActiveRounded";
 import axios from "axios";
 import io from "socket.io-client";
 const socket = io("https://project-management-sodtware-backend-end.onrender.com", {
@@ -60,6 +61,11 @@ const TeamChat = () => {
   const bottomRef = useRef(null);
   const [typingUsers, setTypingUsers] = useState({}); // { roomId: [usernames] }
   const typingTimeoutRef = useRef(null);
+  const audioContextRef = useRef(null);
+  const [notificationSound, setNotificationSound] = useState(
+    localStorage.getItem("teamChatNotificationSound") || "water_drop",
+  );
+  const [soundMenuAnchorEl, setSoundMenuAnchorEl] = useState(null);
 
   // Group Creation State
   const [showCreateGroup, setShowCreateGroup] = useState(false);
@@ -69,6 +75,10 @@ const TeamChat = () => {
   const [menuAnchorEl, setMenuAnchorEl] = useState(null);
   const [selectedGroup, setSelectedGroup] = useState(null);
   const [isEditingGroup, setIsEditingGroup] = useState(false);
+
+  useEffect(() => {
+    localStorage.setItem("teamChatNotificationSound", notificationSound);
+  }, [notificationSound]);
 
   // 0. Socket Connection Management
   useEffect(() => {
@@ -193,7 +203,52 @@ const TeamChat = () => {
 
   // 3. Global Message & Typing Listener
   useEffect(() => {
+    const playNotificationSound = () => {
+      try {
+        if (!audioContextRef.current) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          audioContextRef.current = new AudioCtx();
+        }
+        const ctx = audioContextRef.current;
+        const playTone = (frequency, startOffset, duration, gain = 0.08) => {
+          const oscillator = ctx.createOscillator();
+          const gainNode = ctx.createGain();
+          oscillator.type = "sine";
+          oscillator.frequency.setValueAtTime(frequency, ctx.currentTime + startOffset);
+          gainNode.gain.setValueAtTime(0.0001, ctx.currentTime + startOffset);
+          gainNode.gain.exponentialRampToValueAtTime(gain, ctx.currentTime + startOffset + 0.01);
+          gainNode.gain.exponentialRampToValueAtTime(
+            0.0001,
+            ctx.currentTime + startOffset + duration,
+          );
+          oscillator.connect(gainNode);
+          gainNode.connect(ctx.destination);
+          oscillator.start(ctx.currentTime + startOffset);
+          oscillator.stop(ctx.currentTime + startOffset + duration);
+        };
+
+        if (notificationSound === "water_drop") {
+          playTone(980, 0, 0.08, 0.09);
+          playTone(760, 0.09, 0.16, 0.07);
+        } else if (notificationSound === "soft_bell") {
+          playTone(880, 0, 0.14, 0.07);
+          playTone(1320, 0.11, 0.12, 0.05);
+        } else if (notificationSound === "pop") {
+          playTone(640, 0, 0.07, 0.09);
+          playTone(520, 0.06, 0.06, 0.05);
+        } else {
+          playTone(880, 0, 0.18, 0.08);
+        }
+      } catch (soundError) {
+        // Ignore audio errors (browser autoplay restrictions, unsupported context, etc.)
+      }
+    };
+
     const handleReceiveMessage = (msg) => {
+      const senderId = msg.sender?._id || msg.sender || msg.senderId;
+      const isOwnMessage = senderId && user.id ? String(senderId) === String(user.id) : !!msg.self;
+
       // Optimistic update
       setMessagesByRoom((prev) => ({
         ...prev,
@@ -207,6 +262,10 @@ const TeamChat = () => {
 
       if (!open || (activeRoom && activeRoom.id !== msg.room)) {
         setUnreadCount((c) => c + 1);
+      }
+
+      if (!isOwnMessage) {
+        playNotificationSound();
       }
     };
 
@@ -265,7 +324,15 @@ const TeamChat = () => {
       socket.off("message_deleted", handleMessageDeleted);
       socket.off("message_receipt", handleMessageReceipt);
     };
-  }, [open, activeRoom, fetchRoomHistory]);
+  }, [open, activeRoom, fetchRoomHistory, user.id, notificationSound]);
+
+  const openSoundMenu = (event) => {
+    setSoundMenuAnchorEl(event.currentTarget);
+  };
+
+  const closeSoundMenu = () => {
+    setSoundMenuAnchorEl(null);
+  };
 
   // 4. Scroll to Bottom
   useEffect(() => {
@@ -563,6 +630,15 @@ const TeamChat = () => {
               )}
             </Box>
 
+            <Tooltip title="Notification sound">
+              <IconButton
+                size="small"
+                onClick={openSoundMenu}
+                sx={{ color: "rgba(255,255,255,0.85)", "&:hover": { color: "#fff" } }}
+              >
+                <NotificationsActiveRoundedIcon sx={{ fontSize: 18 }} />
+              </IconButton>
+            </Tooltip>
             <IconButton size="small" onClick={() => setOpen(false)} sx={{ color: "rgba(255,255,255,0.8)", "&:hover": { color: "#fff" } }}>
               <CloseRoundedIcon sx={{ fontSize: 18 }} />
             </IconButton>
@@ -889,6 +965,46 @@ const TeamChat = () => {
       </Dialog>
 
       {/* Group Settings Menu */}
+      <Menu
+        anchorEl={soundMenuAnchorEl}
+        open={Boolean(soundMenuAnchorEl)}
+        onClose={closeSoundMenu}
+        PaperProps={{
+          sx: {
+            borderRadius: "10px",
+            mt: 1,
+            minWidth: 190,
+          },
+        }}
+      >
+        <MenuItem
+          onClick={() => {
+            setNotificationSound("water_drop");
+            closeSoundMenu();
+          }}
+          sx={{ fontSize: "0.8rem", fontWeight: notificationSound === "water_drop" ? 800 : 600 }}
+        >
+          Water Drop
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setNotificationSound("soft_bell");
+            closeSoundMenu();
+          }}
+          sx={{ fontSize: "0.8rem", fontWeight: notificationSound === "soft_bell" ? 800 : 600 }}
+        >
+          Soft Bell
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            setNotificationSound("pop");
+            closeSoundMenu();
+          }}
+          sx={{ fontSize: "0.8rem", fontWeight: notificationSound === "pop" ? 800 : 600 }}
+        >
+          Pop
+        </MenuItem>
+      </Menu>
       <Menu
         anchorEl={menuAnchorEl}
         open={Boolean(menuAnchorEl)}

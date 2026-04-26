@@ -9,6 +9,15 @@ import {
   alpha,
   CircularProgress,
   Alert,
+  Button,
+  TextField,
+  MenuItem,
+  Grid,
+  Card,
+  CardContent,
+  Chip,
+  Stack,
+  IconButton,
 } from "@mui/material";
 import PeopleIcon from "@mui/icons-material/People";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
@@ -17,6 +26,8 @@ import AssessmentIcon from "@mui/icons-material/Assessment";
 import axios from "axios";
 import { AnimatePresence } from "framer-motion";
 import TeamChat from "../../components/TeamChat";
+import EditIcon from "@mui/icons-material/Edit";
+import DeleteIcon from "@mui/icons-material/Delete";
 
 // Components
 import GlassCard from "./components/GlassCard";
@@ -45,6 +56,8 @@ const toLocalISO = (date) => {
   const day = String(d.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
 };
+
+const API_BASE_URL = "http://localhost:8080";
 
 const HRDashboard = () => {
   const navigate = useNavigate();
@@ -108,6 +121,15 @@ const HRDashboard = () => {
     color: "",
     description: "",
   });
+  const [headTaskForm, setHeadTaskForm] = useState({
+    headId: "",
+    task: "",
+    priority: "Medium",
+    assignedDate: toLocalISO(new Date()),
+    deadline: "",
+  });
+  const [headTasks, setHeadTasks] = useState([]);
+  const [editingHeadTask, setEditingHeadTask] = useState(null);
 
   // Filter & Alert States
   const [alertOpen, setAlertOpen] = useState(false);
@@ -138,15 +160,25 @@ const HRDashboard = () => {
         fetchReports(),
         fetchLogs(),
         fetchProjects(),
+        fetchHeadTasks(),
       ]);
       setLoading(false);
     };
     loadData();
   }, []);
 
+  useEffect(() => {
+    if (tabValue !== 6) return;
+    fetchHeadTasks();
+    const intervalId = setInterval(() => {
+      fetchHeadTasks();
+    }, 10000);
+    return () => clearInterval(intervalId);
+  }, [tabValue]);
+
   const fetchProjects = async () => {
     try {
-      const res = await axios.get("https://project-management-sodtware-backend-end.onrender.com/projects/get_projects");
+      const res = await axios.get(`${API_BASE_URL}/projects/get_projects`);
       setProjectsCount(res.data.length);
     } catch (err) {
       console.error("Error fetching projects:", err);
@@ -155,7 +187,7 @@ const HRDashboard = () => {
 
   const fetchUsers = async () => {
     try {
-      const res = await axios.get("https://project-management-sodtware-backend-end.onrender.com/admin/users");
+      const res = await axios.get(`${API_BASE_URL}/admin/users`);
       setUsers(res.data);
     } catch (err) {
       console.error("Error fetching users:", err);
@@ -164,7 +196,7 @@ const HRDashboard = () => {
 
   const fetchAdmins = async () => {
     try {
-      const res = await axios.get("https://project-management-sodtware-backend-end.onrender.com/admin/get_admins");
+      const res = await axios.get(`${API_BASE_URL}/admin/get_admins`);
       setAdmins(res.data);
     } catch (err) {
       console.error("Error fetching admins:", err);
@@ -173,7 +205,7 @@ const HRDashboard = () => {
 
   const fetchDepartments = async () => {
     try {
-      const res = await axios.get("https://project-management-sodtware-backend-end.onrender.com/admin/departments");
+      const res = await axios.get(`${API_BASE_URL}/admin/departments`);
       setDepartments(res.data);
     } catch (err) {
       console.error("Error fetching departments:", err);
@@ -182,7 +214,7 @@ const HRDashboard = () => {
 
   const fetchReports = async () => {
     try {
-      const res = await axios.get("https://project-management-sodtware-backend-end.onrender.com/admin/reports");
+      const res = await axios.get(`${API_BASE_URL}/admin/reports`);
       setReports(res.data);
     } catch (err) {
       console.error("Error fetching reports:", err);
@@ -192,12 +224,22 @@ const HRDashboard = () => {
   const fetchLogs = async () => {
     try {
       const token = localStorage.getItem("adminToken");
-      const res = await axios.get("https://project-management-sodtware-backend-end.onrender.com/admin/employe_log", {
+      const res = await axios.get(`${API_BASE_URL}/admin/employe_log`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       setLogs(res.data);
+      console.log(res);
     } catch (err) {
       console.error("Error fetching logs:", err);
+    }
+  };
+
+  const fetchHeadTasks = async () => {
+    try {
+      const res = await axios.get(`${API_BASE_URL}/admin/hr_assigned_tasks`);
+      setHeadTasks(res.data || []);
+    } catch (err) {
+      console.error("Error fetching head tasks:", err);
     }
   };
 
@@ -244,9 +286,9 @@ const HRDashboard = () => {
     try {
       if (editingUser) {
         const { password, ...updateData } = userForm;
-        await axios.put(`https://project-management-sodtware-backend-end.onrender.com/admin/updateEmploye/${editingUser._id}`, updateData);
+        await axios.put(`${API_BASE_URL}/admin/updateEmploye/${editingUser._id}`, updateData);
       } else {
-        await axios.post("https://project-management-sodtware-backend-end.onrender.com/admin/employes", userForm);
+        await axios.post(`${API_BASE_URL}/admin/employes`, userForm);
         setAlertMessage(`User ${userForm.name} added successfully`);
         setAlertOpen(true);
       }
@@ -260,9 +302,9 @@ const HRDashboard = () => {
   const handlePasswordSubmit = async () => {
     try {
       if (passwordForm.accountType === "admin") {
-        await axios.put("https://project-management-sodtware-backend-end.onrender.com/admin/updatePassword_admin", passwordForm);
+        await axios.put(`${API_BASE_URL}/admin/updatePassword_admin`, passwordForm);
       } else {
-        await axios.post("https://project-management-sodtware-backend-end.onrender.com/admin/updatePassword", passwordForm);
+        await axios.post(`${API_BASE_URL}/admin/updatePassword`, passwordForm);
       }
       setAlertMessage(`Password updated for ${passwordForm.email}`);
       setAlertOpen(true);
@@ -277,10 +319,10 @@ const HRDashboard = () => {
       const payload = { ...responsibleForm, role: responsibleForm.post, active: true };
       delete payload.post;
       if (editingAdmin) {
-        await axios.put(`https://project-management-sodtware-backend-end.onrender.com/admin/update_admin/${editingAdmin._id}`, payload);
+        await axios.put(`${API_BASE_URL}/admin/update_admin/${editingAdmin._id}`, payload);
         setAlertMessage(`Head User ${responsibleForm.name} updated successfully`);
       } else {
-        await axios.post("https://project-management-sodtware-backend-end.onrender.com/admin/add_admins", payload);
+        await axios.post(`${API_BASE_URL}/admin/add_admins`, payload);
         setAlertMessage(`Head User ${responsibleForm.name} added successfully`);
       }
       setAlertOpen(true);
@@ -301,9 +343,9 @@ const HRDashboard = () => {
   const handleDeptSubmit = async () => {
     try {
       if (editingDept) {
-        await axios.put(`https://project-management-sodtware-backend-end.onrender.com/admin/Editdepartments/${editingDept._id}`, deptForm);
+        await axios.put(`${API_BASE_URL}/admin/Editdepartments/${editingDept._id}`, deptForm);
       } else {
-        await axios.post("https://project-management-sodtware-backend-end.onrender.com/admin/addDep", deptForm);
+        await axios.post(`${API_BASE_URL}/admin/addDep`, deptForm);
       }
       fetchDepartments();
       setOpenDeptDialog(false);
@@ -316,7 +358,7 @@ const HRDashboard = () => {
   const confirmDeleteUser = async () => {
     if (!userToDelete) return;
     try {
-      await axios.delete(`https://project-management-sodtware-backend-end.onrender.com/admin/deleteEmp/${userToDelete._id}`);
+      await axios.delete(`${API_BASE_URL}/admin/deleteEmp/${userToDelete._id}`);
       setUsers(users.filter((u) => u._id !== userToDelete._id));
       setAlertMessage(`User deleted successfully`);
       setAlertOpen(true);
@@ -331,7 +373,7 @@ const HRDashboard = () => {
     if (!adminToDelete) return;
     try {
       let id = adminToDelete._id;
-      await axios.delete(`https://project-management-sodtware-backend-end.onrender.com/admin/delete_admin/${id}`);
+      await axios.delete(`${API_BASE_URL}/admin/delete_admin/${id}`);
       fetchAdmins();
       setAlertMessage(`Head User deleted successfully`);
       setAlertOpen(true);
@@ -344,10 +386,68 @@ const HRDashboard = () => {
 
   const handleDeleteDept = async (deptId) => {
     try {
-      await axios.delete(`https://project-management-sodtware-backend-end.onrender.com/admin/deleteDept/${deptId}`);
+      await axios.delete(`${API_BASE_URL}/admin/deleteDept/${deptId}`);
       fetchDepartments();
     } catch (err) {
       console.error("Error deleting dept:", err);
+    }
+  };
+
+  const resetHeadTaskForm = () => {
+    setHeadTaskForm({
+      headId: "",
+      task: "",
+      priority: "Medium",
+      assignedDate: toLocalISO(new Date()),
+      deadline: "",
+    });
+    setEditingHeadTask(null);
+  };
+
+  const handleHeadTaskSubmit = async () => {
+    if (!headTaskForm.headId || !headTaskForm.task || !headTaskForm.deadline) return;
+    const payload = {
+      headId: headTaskForm.headId,
+      title: headTaskForm.task,
+      priority: headTaskForm.priority,
+      assignedDate: headTaskForm.assignedDate,
+      deadline: headTaskForm.deadline,
+    };
+    try {
+      if (editingHeadTask) {
+        await axios.put(`${API_BASE_URL}/admin/hr_assigned_tasks/${editingHeadTask._id}`, payload);
+        setAlertMessage("Head task updated successfully");
+      } else {
+        await axios.post(`${API_BASE_URL}/admin/hr_assigned_tasks`, payload);
+        setAlertMessage("Head task created successfully");
+      }
+      setAlertOpen(true);
+      resetHeadTaskForm();
+      fetchHeadTasks();
+    } catch (err) {
+      console.error("Error saving head task:", err);
+    }
+  };
+
+  const handleEditHeadTask = (task) => {
+    setEditingHeadTask(task);
+    setHeadTaskForm({
+      headId: task.headId || "",
+      task: task.title || task.task || "",
+      priority: task.priority || "Medium",
+      assignedDate: task.assignedDate ? toLocalISO(task.assignedDate) : toLocalISO(new Date()),
+      deadline: task.deadline ? toLocalISO(task.deadline) : "",
+    });
+  };
+
+  const handleDeleteHeadTask = async (taskId) => {
+    try {
+      await axios.delete(`${API_BASE_URL}/admin/hr_assigned_tasks/${taskId}`);
+      setAlertMessage("Head task deleted successfully");
+      setAlertOpen(true);
+      fetchHeadTasks();
+    } catch (err) {
+      console.error("Error deleting head task:", err);
     }
   };
 
@@ -480,6 +580,7 @@ const HRDashboard = () => {
               <Tab label="Attendance" />
               <Tab label="Project Progress" />
               <Tab label="Heads" />
+              <Tab label="Head Tasks" />
             </Tabs>
           </Box>
 
@@ -563,6 +664,241 @@ const HRDashboard = () => {
                   getDeptColor={getDeptColor}
                   normalizeDeptName={normalizeDeptName}
                 />
+              )}
+              {tabValue === 6 && (
+                <Box key="head-tasks">
+                  <Typography sx={{ fontWeight: 800, color: "#1f2937", mb: 2, fontSize: "1.1rem" }}>
+                    Assign Tasks To Heads
+                  </Typography>
+                  <Grid container spacing={2}>
+                    <Grid item xs={12} md={4}>
+                      <TextField
+                        select
+                        fullWidth
+                        label="Select Head"
+                        value={headTaskForm.headId}
+                        onChange={(e) => setHeadTaskForm((prev) => ({ ...prev, headId: e.target.value }))}
+                        SelectProps={{
+                          displayEmpty: true,
+                          renderValue: (selected) => {
+                            if (!selected) {
+                              return <span style={{ color: "#64748b" }}>Choose head</span>;
+                            }
+                            const selectedAdmin = admins.find((admin) => admin._id === selected);
+                            return selectedAdmin
+                              ? `${selectedAdmin.name} - ${selectedAdmin.department || "No Department"}`
+                              : "Choose head";
+                          },
+                        }}
+                        sx={{
+                          "& .MuiInputBase-input": { color: "#0f172a", fontSize: "0.95rem" },
+                          "& .MuiInputLabel-root": { color: "#475569" },
+                          "& .MuiInputLabel-root.Mui-focused": { color: "#0f172a" },
+                          "& .MuiOutlinedInput-root": {
+                            backgroundColor: "#ffffff",
+                            minHeight: "56px",
+                            "& fieldset": { borderColor: "#cbd5e1" },
+                            "&:hover fieldset": { borderColor: "#94a3b8" },
+                            "&.Mui-focused fieldset": { borderColor: "#38bdf8" },
+                          },
+                        }}
+                      >
+                        {admins.map((admin) => (
+                          <MenuItem key={admin._id} value={admin._id}>
+                            {admin.name} - {admin.department || "No Department"}
+                          </MenuItem>
+                        ))}
+                      </TextField>
+                    </Grid>
+                    <Grid item xs={12} md={4}>
+                      <TextField
+                        multiline
+                        minRows={2}
+                        maxRows={3}
+                        fullWidth
+                        label="Task"
+                        value={headTaskForm.task}
+                        onChange={(e) => setHeadTaskForm((prev) => ({ ...prev, task: e.target.value }))}
+                        sx={{
+                          "& .MuiInputBase-input": { color: "#0f172a" },
+                          "& .MuiInputLabel-root": { color: "#475569" },
+                          "& .MuiInputLabel-root.Mui-focused": { color: "#0f172a" },
+                          "& .MuiOutlinedInput-root": {
+                            backgroundColor: "#ffffff",
+                            "& fieldset": { borderColor: "#cbd5e1" },
+                            "&:hover fieldset": { borderColor: "#94a3b8" },
+                            "&.Mui-focused fieldset": { borderColor: "#38bdf8" },
+                          },
+                        }}
+                      />
+                    </Grid>
+                    <Grid item xs={12} md={4}>
+                      <TextField
+                        select
+                        fullWidth
+                        label="Priority"
+                        value={headTaskForm.priority}
+                        onChange={(e) => setHeadTaskForm((prev) => ({ ...prev, priority: e.target.value }))}
+                        sx={{
+                          "& .MuiInputBase-input": { color: "#0f172a" },
+                          "& .MuiInputLabel-root": { color: "#475569" },
+                          "& .MuiInputLabel-root.Mui-focused": { color: "#0f172a" },
+                          "& .MuiOutlinedInput-root": {
+                            backgroundColor: "#ffffff",
+                            "& fieldset": { borderColor: "#cbd5e1" },
+                            "&:hover fieldset": { borderColor: "#94a3b8" },
+                            "&.Mui-focused fieldset": { borderColor: "#38bdf8" },
+                          },
+                        }}
+                      >
+                        <MenuItem value="Low">Low</MenuItem>
+                        <MenuItem value="Medium">Medium</MenuItem>
+                        <MenuItem value="High">High</MenuItem>
+                      </TextField>
+                    </Grid>
+                    <Grid item xs={12} md={4}>
+                      <TextField
+                        type="date"
+                        fullWidth
+                        label="Assigned Date"
+                        InputLabelProps={{ shrink: true }}
+                        value={headTaskForm.assignedDate}
+                        onChange={(e) => setHeadTaskForm((prev) => ({ ...prev, assignedDate: e.target.value }))}
+                        sx={{
+                          "& .MuiInputBase-input": { color: "#0f172a" },
+                          "& .MuiInputLabel-root": { color: "#475569" },
+                          "& .MuiInputLabel-root.Mui-focused": { color: "#0f172a" },
+                          "& .MuiOutlinedInput-root": {
+                            backgroundColor: "#ffffff",
+                            "& fieldset": { borderColor: "#cbd5e1" },
+                            "&:hover fieldset": { borderColor: "#94a3b8" },
+                            "&.Mui-focused fieldset": { borderColor: "#38bdf8" },
+                          },
+                        }}
+                      />
+                    </Grid>
+                    <Grid item xs={12} md={4}>
+                      <TextField
+                        type="date"
+                        fullWidth
+                        label="Deadline"
+                        InputLabelProps={{ shrink: true }}
+                        value={headTaskForm.deadline}
+                        onChange={(e) => setHeadTaskForm((prev) => ({ ...prev, deadline: e.target.value }))}
+                        sx={{
+                          "& .MuiInputBase-input": { color: "#0f172a" },
+                          "& .MuiInputLabel-root": { color: "#475569" },
+                          "& .MuiInputLabel-root.Mui-focused": { color: "#0f172a" },
+                          "& .MuiOutlinedInput-root": {
+                            backgroundColor: "#ffffff",
+                            "& fieldset": { borderColor: "#cbd5e1" },
+                            "&:hover fieldset": { borderColor: "#94a3b8" },
+                            "&.Mui-focused fieldset": { borderColor: "#38bdf8" },
+                          },
+                        }}
+                      />
+                    </Grid>
+                  </Grid>
+
+                  <Stack direction="row" spacing={2} sx={{ mt: 2, mb: 3 }}>
+                    <Button variant="contained" onClick={handleHeadTaskSubmit}>
+                      {editingHeadTask ? "Update Task" : "Create Task"}
+                    </Button>
+                    {editingHeadTask && (
+                      <Button variant="outlined" onClick={resetHeadTaskForm}>
+                        Cancel Edit
+                      </Button>
+                    )}
+                  </Stack>
+
+                  <Box
+                    sx={{
+                      maxHeight: "48vh",
+                      overflowY: "auto",
+                      pr: 1,
+                      "&::-webkit-scrollbar": { width: 8 },
+                      "&::-webkit-scrollbar-thumb": { backgroundColor: "#cbd5e1", borderRadius: 6 },
+                    }}
+                  >
+                    <Grid container spacing={2}>
+                      {headTasks.map((task) => {
+                        const selectedHead = admins.find((a) => a._id === task.headId);
+                        return (
+                          <Grid item xs={12} md={6} key={task._id}>
+                            <Card
+                              sx={{
+                                borderRadius: "16px",
+                                background: "#ffffff",
+                                border: "1px solid rgba(148, 163, 184, 0.35)",
+                                boxShadow: "0 10px 28px rgba(15, 23, 42, 0.06)",
+                                transition: "all 0.25s ease",
+                                "&:hover": {
+                                  borderColor: "rgba(56, 189, 248, 0.45)",
+                                  boxShadow: "0 14px 32px rgba(15, 23, 42, 0.1)",
+                                  transform: "translateY(-2px)",
+                                },
+                              }}
+                            >
+                              <CardContent>
+                                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
+                                  <Box>
+                                    <Typography sx={{ fontWeight: 800, color: "#0f172a", mb: 0.5 }}>
+                                      {task.title}
+                                    </Typography>
+                                    <Typography sx={{ color: "#64748b", fontSize: "0.85rem" }}>
+                                      Head: {selectedHead?.name || "Unknown"} ({selectedHead?.department || "No Department"})
+                                    </Typography>
+                                  </Box>
+                                  <Stack direction="row" spacing={1}>
+                                    <IconButton
+                                      size="small"
+                                      onClick={() => handleEditHeadTask(task)}
+                                      sx={{ color: "#111827" }}
+                                    >
+                                      <EditIcon fontSize="small" />
+                                    </IconButton>
+                                    <IconButton size="small" color="error" onClick={() => handleDeleteHeadTask(task._id)}>
+                                      <DeleteIcon fontSize="small" />
+                                    </IconButton>
+                                  </Stack>
+                                </Box>
+                                <Stack direction="row" spacing={1} sx={{ mt: 1.5, flexWrap: "wrap", rowGap: 1 }}>
+                                  <Chip
+                                    label={`Priority: ${task.priority || "Medium"}`}
+                                    sx={{ color: "#111827", backgroundColor: "#f8fafc", fontWeight: 600 }}
+                                  />
+                                  <Chip
+                                    label={`Assigned: ${task.assignedDate ? toLocalISO(task.assignedDate) : "-"}`}
+                                    sx={{ color: "#111827", backgroundColor: "#f8fafc", fontWeight: 600 }}
+                                  />
+                                  <Chip
+                                    label={`Deadline: ${task.deadline ? toLocalISO(task.deadline) : "-"}`}
+                                    sx={{ color: "#111827", backgroundColor: "#f8fafc", fontWeight: 600 }}
+                                  />
+                                  <Chip
+                                    label={`Status: ${!task.status || task.status === "pending" ? "_" : task.status}`}
+                                    sx={{
+                                      color: "#111827",
+                                      backgroundColor:
+                                        !task.status || task.status === "pending"
+                                          ? "#f8fafc"
+                                          : task.status === "completed"
+                                          ? "#dcfce7"
+                                          : task.status === "in_progress"
+                                            ? "#e0f2fe"
+                                            : "#fff7ed",
+                                      fontWeight: 700,
+                                    }}
+                                  />
+                                </Stack>
+                              </CardContent>
+                            </Card>
+                          </Grid>
+                        );
+                      })}
+                    </Grid>
+                  </Box>
+                </Box>
               )}
             </AnimatePresence>
           </Box>

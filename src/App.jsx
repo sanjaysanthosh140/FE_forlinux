@@ -30,6 +30,7 @@ import ProjectDetailView from "./pages/Employee/ProjectDetailView";
 import Projects from "./pages/Projects";
 import HRDashboard from "./pages/admin-side/HRDashboard";
 import HRProjectProgress from "./pages/admin-side/HRProjectProgress";
+import Admin from "./pages/admin-side/Admin";
 
 // Placeholder for other role pages (to be created)
 const SuperAdminPage = () => (
@@ -107,6 +108,7 @@ function App() {
             <Route path="/super-admin" element={<SuperAdminPage />} />
             <Route path="/admin-dashboard" element={<AdminDashboardPage />} />
             <Route path="/developer" element={<DeveloperPage />} />
+            <Route path="/ceo" element={<Admin/>} />
           </Routes>
         </Router>
       </ThemeProvider>

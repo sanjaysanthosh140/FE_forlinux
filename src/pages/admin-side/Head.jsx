@@ -1,5 +1,5 @@
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -86,39 +86,14 @@ const iPhoneGlassButton = {
 
 const Head = () => {
   const navigate = useNavigate();
+  const API_BASE_URL = "http://localhost:8080";
 
   const handleLogout = () => {
     localStorage.clear();
     navigate("/admin");
   };
 
-  // Sample tasks data
-  const [tasks, setTasks] = useState([
-    {
-      id: 101,
-      title: "Design Landing Page",
-      priority: "High",
-      deadline: "2 days left",
-      status: "in_progress",
-      desc: "Create high-fidelity mockups for main landing page.",
-    },
-    {
-      id: 102,
-      title: "Setup Database",
-      priority: "High",
-      deadline: "23/05/2026",
-      status: "in_progress",
-      desc: "Configure MongoDB and create necessary schemas.",
-    },
-    {
-      id: 103,
-      title: "API Documentation",
-      priority: "High",
-      deadline: "2 days left",
-      status: "in_progress",
-      desc: "Document all REST endpoints with examples.",
-    },
-  ]);
+  const [tasks, setTasks] = useState([]);
 
   const [openDialog, setOpenDialog] = useState(false);
   const [openProjectDialog, setOpenProjectDialog] = useState(false);
@@ -133,6 +108,59 @@ const Head = () => {
     status: "pending",
     desc: "",
   });
+
+  const getHeadIdFromToken = () => {
+    try {
+      const token = localStorage.getItem("adminToken");
+      if (!token) return null;
+      const payload = token.split(".")[1];
+      if (!payload) return null;
+      const parsed = JSON.parse(atob(payload));
+      return parsed.id || null;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  const fetchHeadTasks = async () => {
+    try {
+      const headId = getHeadIdFromToken();
+      if (!headId) return;
+      const res = await axios.get(
+        `${API_BASE_URL}/admin/hr_assigned_tasks?headId=${headId}`,
+      );
+      setTasks(res.data || []);
+    } catch (err) {
+      console.error("Error fetching head tasks:", err);
+      setError("Failed to fetch assigned tasks");
+    }
+  };
+
+  useEffect(() => {
+    fetchHeadTasks();
+  }, []);
+
+  const handleStatusChange = async (task, status) => {
+    try {
+      const payload = {
+        headId: task.headId,
+        title: task.title,
+        priority: task.priority,
+        deadline: task.deadline,
+        assignedDate: task.assignedDate,
+        status,
+      };
+      await axios.put(`${API_BASE_URL}/admin/hr_assigned_tasks/${task._id}`, payload);
+      setTasks((prev) =>
+        prev.map((t) => (t._id === task._id ? { ...t, status } : t)),
+      );
+      setSuccess("Task status updated");
+      setTimeout(() => setSuccess(null), 1500);
+    } catch (err) {
+      console.error("Error updating status:", err);
+      setError("Failed to update task status");
+    }
+  };
 
   // Status colors
   const statusColors = {
@@ -442,29 +470,41 @@ const Head = () => {
           >
             Task Overview
           </Typography>
-          <Grid container spacing={4}>
+          <Box
+            sx={{
+              maxHeight: "62vh",
+              overflowY: "auto",
+              pr: 1,
+              "&::-webkit-scrollbar": { width: 8 },
+              "&::-webkit-scrollbar-thumb": { backgroundColor: "#cbd5e1", borderRadius: 6 },
+            }}
+          >
+          <Grid container spacing={3}>
             {tasks.map((task) => (
-              <Grid item xs={12} sm={6} md={4} key={task.id}>
+              <Grid item xs={12} md={6} lg={6} xl={4} key={task._id}>
                 <Box
                   sx={{
-                    bgcolor: "#fff",
+                    bgcolor: "#ffffff",
                     borderRadius: "12px",
-                    p: 4,
+                    p: 3,
                     boxShadow: "0 2px 10px rgba(0,0,0,0.04)",
                     border: "1px solid #eee",
                     height: "100%",
+                    minHeight: 260,
                     display: "flex",
                     flexDirection: "column",
                   }}
                 >
                   <Box sx={{ display: "flex", justifyContent: "space-between", mb: 3, alignItems: "flex-start" }}>
-                    <Typography sx={{ fontWeight: 700, color: "#333", fontSize: "1.4rem", lineHeight: 1.2 }}>{task.title}</Typography>
+                    <Typography sx={{ fontWeight: 700, color: "#111827", fontSize: "1.4rem", lineHeight: 1.2 }}>
+                      {task.title}
+                    </Typography>
                     <Chip
-                      label="High"
+                      label={task.priority || "Medium"}
                       size="small"
                       sx={{
-                        bgcolor: "#fff1f0",
-                        color: "#ff4d4f",
+                        bgcolor: "#f8fafc",
+                        color: "#111827",
                         fontWeight: 700,
                         fontSize: "0.8rem",
                         height: "24px",
@@ -474,15 +514,30 @@ const Head = () => {
                   </Box>
                   <Typography
                     sx={{
-                      color: "#666",
-                      fontSize: "1.1rem",
-                      mb: 4,
-                      lineHeight: 1.6,
+                      color: "#111827",
+                      fontSize: "1rem",
+                      mb: 2.5,
+                      lineHeight: 1.4,
                       flexGrow: 1,
                     }}
                   >
-                    {task.desc}
+                    {task.title}
                   </Typography>
+                  <Box
+                    sx={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      mb: 2,
+                    }}
+                  >
+                    <Typography sx={{ color: "#aaa", fontSize: "1rem", fontWeight: 500 }}>
+                      Assigned
+                    </Typography>
+                    <Typography sx={{ color: "#111827", fontSize: "1rem", fontWeight: 700 }}>
+                      {task.assignedDate ? new Date(task.assignedDate).toLocaleDateString("en-GB") : "-"}
+                    </Typography>
+                  </Box>
                   <Box
                     sx={{
                       display: "flex",
@@ -494,28 +549,35 @@ const Head = () => {
                     <Typography sx={{ color: "#aaa", fontSize: "1rem", fontWeight: 500 }}>
                       Deadline
                     </Typography>
-                    <Typography sx={{ color: "#333", fontSize: "1rem", fontWeight: 700 }}>
-                      {task.deadline}
+                    <Typography sx={{ color: "#111827", fontSize: "1rem", fontWeight: 700 }}>
+                      {task.deadline ? new Date(task.deadline).toLocaleDateString("en-GB") : "-"}
                     </Typography>
                   </Box>
-                  <Box>
-                    <Chip
-                      label={task.status.replace("_", " ")}
-                      size="small"
-                      sx={{
-                        bgcolor: task.status === "in_progress" ? "#e6fffb" : "#fff7e6",
-                        color: task.status === "in_progress" ? "#13c2c2" : "#faad14",
-                        fontWeight: 700,
-                        fontSize: "0.9rem",
-                        borderRadius: "4px",
-                        px: 1,
-                      }}
-                    />
-                  </Box>
+                  <TextField
+                    select
+                    fullWidth
+                    size="small"
+                    label="Status"
+                    value={task.status || "pending"}
+                    onChange={(e) => handleStatusChange(task, e.target.value)}
+                    sx={{
+                      mt: 1,
+                      "& .MuiInputBase-input": { color: "#111827" },
+                      "& .MuiInputLabel-root": { color: "#64748b" },
+                      "& .MuiOutlinedInput-root": {
+                        backgroundColor: "#fff",
+                      },
+                    }}
+                  >
+                    <MenuItem value="pending">Pending</MenuItem>
+                    <MenuItem value="in_progress">Progress</MenuItem>
+                    <MenuItem value="completed">Completed</MenuItem>
+                  </TextField>
                 </Box>
               </Grid>
             ))}
           </Grid>
+          </Box>
         </Box>
 
         {/* --- Dialogs --- */}
